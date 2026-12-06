@@ -51,11 +51,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\huawei-pcmanager-lite\scri
 
 把 `C:\ProgramData\DoubaoBackup\PCManager_lite_<时间戳>\` 下的 `.bak` 拷回原位，DLL 改回原名，重启管家。删除的 Hiview 只能靠重装恢复。
 
-## 环境
+## 适用范围
 
-- Windows 11（10.0.26300），MateBook HookeG-HKFG-XX
-- PCManager 14.0.7.310（`C:\Program Files\Huawei\PCManager`）
-- 需要管理员权限修改 Program Files
+不挑机型和系统版本，装了华为电脑管家、能拿到 `C:\Program Files\Huawei\PCManager` 就行。需要管理员权限才能改 Program Files。
+
+唯一要对的是管家自身版本：本文的匹配串按 **14.0.7.310** 写，其他版本可能属性顺序、空格数不同，动手前先核对 `SKILL.md` 里的原串还能不能搜到。
 
 ## 已知问题
 
