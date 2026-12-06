@@ -43,7 +43,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\huawei-pcmanager-lite\scri
 | `res\layout\mainpage.xml` | 隐藏账号区、AI 空间、应用市场、分组标题；移动应用引擎搬出 `MenuMyService`；隐藏 `MenuMyService` |
 | `config\plugincfg.xml` | 7 个插件 `<open>1</open>` → `0` |
 | `config\product_adapter\ProductFeature.xml` | 清空 `aizone` / `aizoneOTA` / `aizoneOTAWnd` 的机型支持 |
-| `components\accessories_center\...\AccessoriesCenterMainPage.xml` | 登录提示容器高度置 0 |
+| `components\accessories_center\...\AccessoriesCenterMainPage.xml` | 登录提示容器 `height="0" visible="false"` |
 | `config\CheckFileIntergrity.xml` | 删掉 4 个改名 DLL 的自检条目 |
 | `DllCardNews / HotTopic / Weather / MBAUpdaterCheck .dll` | 改名 `.bak` |
 
