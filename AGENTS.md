@@ -1,0 +1,44 @@
+# AGENTS.md
+
+本文件是给 AI Agent 的工作约定。人看 `README.md`。
+
+## 项目定位
+
+把华为电脑管家（HUAWEI PCManager）改造成极简形态：去掉诊断、资讯、账号、AI 空间、应用市场、快捷服务、自动更新，左侧菜单只留「我的设备 / 华为分享 / 移动应用引擎 / 电脑优化」。
+
+改造手段**只有两种**：改 DuiLib 布局 XML 的属性、改插件开关。不改程序逻辑、不逆向、不注入。
+
+## 目录
+
+```
+huawei-pcmanager-lite/
+├── SKILL.md                  # 完整配方：文件清单、精确匹配串、排障
+└── scripts/
+    ├── stop_pcmanager.ps1    # 1 停进程
+    ├── apply_lite.ps1        # 3 一次改完（备份 + 全部替换 + 日志）
+    ├── start_pcmanager.ps1   # 4 起服务 + 置顶截图
+    └── edit_file.ps1         # 临时补改单个文件
+```
+
+## 执行规约
+
+1. **顺序固定**：停进程 → 改文件 → 启动 → 验证。禁止边改边重启，禁止一条命令改一处地试。
+2. **先读 `SKILL.md`**，按里面的精确匹配串操作。不要凭记忆构造替换串——这个版本换过大小写、空格数（`LeftBarItem_AccountHead` 的 `name` 后面是两个空格）。
+3. **Program Files 写入必须提权**：`Start-Process powershell.exe -Verb RunAs -PassThru -Wait`。
+4. **每次改前备份**到 `C:\ProgramData\DoubaoBackup\PCManager_lite_<时间戳>\`，`.bak` 同名同扩展。
+5. **辅助 `.ps1` 存 UTF-8 带 BOM**，否则 Windows PowerShell 5.1 按 ANSI 读中文注释会报"缺少右 }"。
+6. **正则替换写 `'${1}0${2}'`**，不要写 `'$1'+'0'+'$2'`（拼成 `$10` 会静默失败）。
+7. **只改属性不删节点**；要挪位置就整块搬迁，不要负 padding。
+8. 验证截图前先 `SetWindowPos` 置顶再 `CopyFromScreen`；`PrintWindow` 对分层窗口返回空白，不可用。
+9. **菜单能不能点必须让用户亲手验**，脚本点不出来（抢不到前台焦点）。
+
+## 边界
+
+- 不碰 `IntelligentAssistant.dll`：它是 `MessageCenterUI.exe` 的 Prism 模块，改名会让控制中心截图、摄像头全部失灵。
+- 不承诺"华为分享""电脑优化"入口必然出现：那是运行时能力检测决定的，条件不满足改 XML 无效。
+- 删除类操作（Hiview、DLL 改名）先备份、先告知；用户拒绝的方案不要换写法重试。
+
+## 交付
+
+- 改完给出：备份路径、逐条改动结果、截图。
+- 用户的验收标准是"点得动、没空洞、功能还在"。任何一项不满足都算没做完，不要用"配置已改"代替验收。

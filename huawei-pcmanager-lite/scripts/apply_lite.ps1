@@ -1,0 +1,143 @@
+﻿# ============================================================================
+# huawei-pcmanager-lite / 步骤3：执行全部文件修改
+# 用法（提权）：
+#   Start-Process powershell.exe -Verb RunAs -PassThru -Wait `
+#     -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<本文件绝对路径>'
+# 前置：已执行 stop_pcmanager.ps1
+# 输出：C:\ProgramData\DoubaoBackup\PCManager_lite_<时间戳>\  内含所有 .bak 与 result.txt
+# ============================================================================
+$ErrorActionPreference = 'Stop'
+$root  = 'C:\Program Files\Huawei\PCManager'
+$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+$bak   = "C:\ProgramData\DoubaoBackup\PCManager_lite_$stamp"
+New-Item -ItemType Directory -Path $bak -Force | Out-Null
+$log = New-Object System.Collections.ArrayList
+
+function ReadTxt($p)        { [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8) }
+function WriteTxt($p, $t)   { [IO.File]::WriteAllText($p, $t, (New-Object Text.UTF8Encoding($false))) }
+function BakFile($p, $name) { Copy-Item -LiteralPath $p -Destination (Join-Path $bak "$name.bak") -Force }
+
+# ---------------------------------------------------------------- 1 左侧菜单
+$mp = Join-Path $root 'res\layout\mainpage.xml'
+BakFile $mp 'mainpage'
+$t = ReadTxt $mp
+
+# 1.1 隐藏账号区（头像 / 安装个人中心 / 登录华为帐号）—— 注意 name 后是两个空格
+$t = $t.Replace(
+  '<HorizontalLayout name="LeftBarItem_AccountHead"  height="84">',
+  '<HorizontalLayout name="LeftBarItem_AccountHead" height="0" visible="false">')
+
+# 1.2 隐藏 AI 空间、应用市场
+$t = $t.Replace('<VerticalLayout name="AIAssistantLayout" height="36">', '<VerticalLayout name="AIAssistantLayout" height="0" visible="false">')
+$t = $t.Replace('<VerticalLayout name="AppGalleryLayout" height="36">', '<VerticalLayout name="AppGalleryLayout" height="0" visible="false">')
+
+# 1.3 折叠分组标题
+$t = $t.Replace('<VerticalLayout name="myserviceGroupTitle" padding="0,8,0,8" height="1" visible="true">',
+                '<VerticalLayout name="myserviceGroupTitle" padding="0,8,0,8" height="0" visible="false">')
+$t = $t.Replace('<VerticalLayout name="myComputerOptGroupTitle" padding="0,10,0,8" height="1">',
+                '<VerticalLayout name="myComputerOptGroupTitle" padding="0,10,0,8" height="0" visible="false">')
+
+# 1.4 折叠占位空容器（否则菜单中间留大片空白）
+$t = $t.Replace('<VerticalLayout height="293" name="myHwShare" userdata="limited" visible="false" vscrollbar="false">',
+                '<VerticalLayout height="0" name="myHwShare" userdata="limited" visible="false" vscrollbar="false">')
+$t = $t.Replace('<HorizontalLayout height="293" name="myHwShare" userdata="limited" visible="false" vscrollbar="false">',
+                '<HorizontalLayout height="0" name="myHwShare" userdata="limited" visible="false" vscrollbar="false">')
+$t = $t.Replace('<VerticalLayout height="293" name="mycomputer" userdata="titleTag" visible="false" vscrollbar="false">',
+                '<VerticalLayout height="0" name="mycomputer" userdata="titleTag" visible="false" vscrollbar="false">')
+
+# 1.5 把「移动应用引擎」整块搬出 MenuMyService，放到 myHwShare 之前（搬迁，不删节点）
+$m = [regex]::Match($t, '(?s)\r?\n[ \t]*<VerticalLayout name="MobileAppEngineLayout" height="36">.*?</VerticalLayout>')
+if ($m.Success) {
+    $block = ($m.Value -replace '^\r?\n', '').TrimEnd("`r", "`n")
+    $t = $t.Remove($m.Index, $m.Length)
+    # 锚点必须取节点起始 '<'：1.4 已把 height 改成 0，不能靠 height="293" 匹配
+    $pos = $t.IndexOf('name="myHwShare"')
+    $anchor = if ($pos -gt 0) { $t.LastIndexOf('<', $pos) } else { -1 }
+    if ($anchor -gt 0) {
+        $ls = $t.LastIndexOf("`n", $anchor) + 1
+        $indent = $t.Substring($ls, $anchor - $ls)
+        if ($indent -match '\S') { $indent = ($indent -replace '\S.*$', '') }
+        $nl = if ($t.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $t = $t.Insert($ls, "$indent<HorizontalLayout height=`"36`" width=`"200`">$nl$indent    $block$nl$indent</HorizontalLayout>$nl$indent")
+        [void]$log.Add('1.5 移动应用引擎已搬到华为分享之前')
+    } else { [void]$log.Add('1.5 未找到 myHwShare 锚点，跳过') }
+} else { [void]$log.Add('1.5 未匹配 MobileAppEngineLayout，跳过') }
+
+# 1.6 隐藏 MenuMyService（保留节点，避免 FindControl 空指针）
+$t = $t.Replace('<VerticalLayout height="110" name="MenuMyService" width="200">',
+                '<VerticalLayout height="110" name="MenuMyService" width="200" visible="false">')
+
+# 写入前必校验：写坏了 PCManager 会弹「加载资源文件失败：layout/mainpage.xml」
+try { [void][xml]$t } catch { throw "mainpage.xml 生成结果不是合法 XML，已中止写入（原文件未改）：$($_.Exception.Message)" }
+
+WriteTxt $mp $t
+[void]$log.Add('1. mainpage.xml 已写入')
+
+# ---------------------------------------------------------------- 2 插件开关
+$pf = Join-Path $root 'config\plugincfg.xml'
+BakFile $pf 'plugincfg'
+$t = ReadTxt $pf
+foreach ($n in 'OperationHomePage','AIAssistantPlugin','AppGalleryPlugin','SelfServicePlugin','SelfServiceToolPlugin','UseMachineSkills','SelfUpgradePlugin') {
+    # 必须用 ${1}0${2}；写成 '$1'+'0'+'$2' 会被解析成 $10 导致替换失败
+    $t = [regex]::Replace($t, "(?s)(<plugin>\s*<open>)1(</open>.*?<name>$n</name>)", '${1}0${2}')
+}
+WriteTxt $pf $t
+[void]$log.Add('2. plugincfg：首页/AI空间/应用市场/快捷服务/玩机技巧/自动更新 = 0')
+
+# ---------------------------------------------------------------- 3 AI 空间机型支持
+$pr = Join-Path $root 'config\product_adapter\ProductFeature.xml'
+if (Test-Path $pr) {
+    BakFile $pr 'ProductFeature'
+    $t = ReadTxt $pr
+    foreach ($tag in 'aizone','aizoneOTA','aizoneOTAWnd') {
+        $t = [regex]::Replace($t, "(?s)(<$tag>\s*<support>).*?(</support>)", '${1}${2}')
+    }
+    WriteTxt $pr $t
+    [void]$log.Add('3. ProductFeature：aizone 三项 support 已清空')
+}
+
+# ---------------------------------------------------------------- 4 我的设备页登录提示
+$ac = Join-Path $root 'components\accessories_center\res\layout\AccessoriesCenterMainPage.xml'
+if (Test-Path $ac) {
+    BakFile $ac 'AccessoriesCenterMainPage'
+    $t = ReadTxt $ac
+    $t = $t.Replace('<HorizontalLayout width="544" height="24">', '<HorizontalLayout width="544" height="0">')
+    WriteTxt $ac $t
+    [void]$log.Add('4. 我的设备页「登录华为帐号」提示已隐藏')
+}
+
+# ---------------------------------------------------------------- 5 DLL 改名（关更新 + 关资讯卡片）
+foreach ($d in 'DllCardNews.dll','DllCardHotTopic.dll','DllCardWeather.dll','MBAUpdaterCheck.dll') {
+    $p = Join-Path $root $d
+    if (Test-Path $p) {
+        if (Test-Path "$p.bak") { Remove-Item "$p.bak" -Force }
+        Rename-Item -LiteralPath $p -NewName "$d.bak"
+        [void]$log.Add("5. $d -> .bak")
+    } elseif (Test-Path "$p.bak") { [void]$log.Add("5. $d 已是 .bak，跳过") }
+    else { [void]$log.Add("5. $d 不存在，跳过") }
+}
+
+# ---------------------------------------------------------------- 6 自检清单同步
+$ck = Join-Path $root 'config\CheckFileIntergrity.xml'
+BakFile $ck 'CheckFileIntergrity'
+$lines = [IO.File]::ReadAllLines($ck, [Text.Encoding]::UTF8)
+$keep  = $lines | Where-Object { $_ -notmatch 'DllCardNews\.dll|DllCardHotTopic\.dll|DllCardWeather\.dll|MBAUpdaterCheck\.dll' }
+[IO.File]::WriteAllLines($ck, $keep, (New-Object Text.UTF8Encoding($false)))
+[void]$log.Add("6. 自检清单删除 $($lines.Count - $keep.Count) 条，现 $($keep.Count) 条")
+
+# ---------------------------------------------------------------- 7 删 Hiview
+$hv = 'C:\Program Files\Huawei\Hiview'
+if (Test-Path $hv) {
+    Stop-Service MBAMainService -Force -ErrorAction SilentlyContinue
+    Get-Process HiviewService -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep 2
+    takeown /f $hv /r /d Y | Out-Null
+    icacls $hv /grant "$($env:USERNAME):(OI)(CI)F" /T | Out-Null
+    Remove-Item $hv -Recurse -Force -ErrorAction SilentlyContinue
+    Start-Service MBAMainService -ErrorAction SilentlyContinue
+    [void]$log.Add($(if (Test-Path $hv) { '7. Hiview 删除失败' } else { '7. Hiview 已删除（约 75MB）' }))
+} else { [void]$log.Add('7. Hiview 不存在，跳过') }
+
+$log | Out-File (Join-Path $bak 'result.txt') -Encoding utf8
+$log | ForEach-Object { $_ }
+"BACKUP=$bak"
