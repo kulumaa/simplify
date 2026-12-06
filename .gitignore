@@ -1,0 +1,17 @@
+# Windows / macOS 系统杂项
+Thumbs.db
+ehthumbs.db
+desktop.ini
+.DS_Store
+
+# 编辑器与 IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# 脚本运行产物（正常写到 %TEMP% 和 ProgramData\DoubaoBackup，这里兜底）
+*.log
+*.tmp
+*.bak
+*.bak.*
