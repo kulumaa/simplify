@@ -27,7 +27,7 @@ huawei-pcmanager-lite/
 3. **Program Files 写入必须提权**：`Start-Process powershell.exe -Verb RunAs -PassThru -Wait`。
 4. **每次改前备份**到 `C:\ProgramData\DoubaoBackup\PCManager_lite_<时间戳>\`，`.bak` 同名同扩展。
 5. **辅助 `.ps1` 存 UTF-8 带 BOM**，否则 Windows PowerShell 5.1 按 ANSI 读中文注释会报"缺少右 }"。
-6. **正则替换写 `'${1}0${2}'`**，不要写 `'$1'+'0'+'$2'`（拼成 `$10` 会静默失败）。
+6. **`plugincfg.xml` 必须逐 `<plugin>` 块替换**，禁止跨块正则（`(?s)<plugin><open>1</open>.*?<name>X` 会命中别的插件的 `<open>`，导致目标没关、无关插件被关）；写完按块复核：目标是 0、其余仍是 1。`mainpage.xml` 改完必须 `[xml]` 校验通过再落盘。
 7. **只改属性不删节点**；要挪位置就整块搬迁，不要负 padding。
 8. 验证截图前先 `SetWindowPos` 置顶再 `CopyFromScreen`；`PrintWindow` 对分层窗口返回空白，不可用。
 9. **菜单能不能点必须让用户亲手验**，脚本点不出来（抢不到前台焦点）。

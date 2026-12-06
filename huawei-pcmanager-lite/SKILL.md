@@ -67,9 +67,27 @@ Start-Process powershell.exe -Verb RunAs -PassThru -Wait `
 
 把 7 个插件的 `<open>1</open>` 改 `0`：`OperationHomePage`（首页）、`AIAssistantPlugin`（AI 空间）、`AppGalleryPlugin`（应用市场）、`SelfServicePlugin`、`SelfServiceToolPlugin`（快捷服务）、`UseMachineSkills`（玩机技巧，**2 处**）、`SelfUpgradePlugin`（自动更新）。
 
+必须**逐 `<plugin>` 块**判断。下面这种跨块写法在 14.0.7.310 上实测踩过（67 个块全 `open=1`，改完目标插件仍是 1，反而误关了一批无关插件）：
+
 ```powershell
+# 错误示例，不要用
 $t = [regex]::Replace($t, "(?s)(<plugin>\s*<open>)1(</open>.*?<name>$n</name>)", '${1}0${2}')
 ```
+
+正确做法——按块匹配、块内改：
+
+```powershell
+$targets = @('OperationHomePage','AIAssistantPlugin','AppGalleryPlugin','SelfServicePlugin','SelfServiceToolPlugin','UseMachineSkills','SelfUpgradePlugin')
+$t = [regex]::Replace($t, '(?s)<plugin>.*?</plugin>', {
+    param($m)
+    $v = $m.Value
+    $nm = [regex]::Match($v, '<name>([^<]+)</name>').Groups[1].Value
+    if ($targets -contains $nm -and $v -match '<open>1</open>') { return $v.Replace('<open>1</open>', '<open>0</open>') }
+    return $v
+})
+```
+
+写完立刻按块复核：目标插件必须是 0，其余必须仍是 1（本版本 67 个块，正常应为 8 个 0）。
 
 ### 2.3 `config\product_adapter\ProductFeature.xml`
 
@@ -77,7 +95,9 @@ $t = [regex]::Replace($t, "(?s)(<plugin>\s*<open>)1(</open>.*?<name>$n</name>)",
 
 ### 2.4 `components\accessories_center\res\layout\AccessoriesCenterMainPage.xml`
 
-`<HorizontalLayout width="544" height="24">` → `height="0"`，去掉"我的设备"页顶部的"登录华为帐号体验快捷控制…"。
+`<HorizontalLayout width="544" height="24">` → `height="0" visible="false"`，去掉"我的设备"页顶部的"登录华为帐号体验快捷控制…"。
+
+**注意**：DuiLib 里 `height="0"` 表示"不固定高度、按内容自适应"，**单改 height 不会隐藏**，必须同时 `visible="false"`。这个节点里的 `SubTitle` 文本是运行时写入的，只改 height 时会看起来"有时隐藏有时不隐藏"。
 
 ### 2.5 DLL 改名（关自动更新 + 关资讯卡片）
 
@@ -141,6 +161,19 @@ Start-Process powershell.exe -Verb RunAs -PassThru -Wait `
 ---
 
 ## 已知异常与排障
+
+### 启动弹「加载资源文件失败：layout/mainpage.xml」
+
+`mainpage.xml` 被写成非法 XML，不是"删节点"导致的也常见。两次实测来源：
+
+- 1.5 搬迁时用 `IndexOf('name="myHwShare"')` 取缩进，`$indent` 会把 `<VerticalLayout height="293" ` 一起带进去；锚点必须取节点起始 `<`（先 `IndexOf('name="myHwShare"')` 再 `LastIndexOf('<')`）。
+- 1.5 不幂等：重跑会对已搬好的块再套一层 `<HorizontalLayout height="36" width="200">`，留下 36px 空洞。写前先判 `already` 跳过。
+
+改完必须 `[xml]$t` 校验通过再落盘，脚本里已内置该守卫。
+
+### 首页 / 玩机技巧 仍然显示
+
+不是布局问题，是 `plugincfg.xml` 的 `UseMachineSkills`、`OperationHomePage` 块仍是 `open=1`——多半是上一条的跨块正则误伤了别的插件。按块复核，别用一次性 `Select-String`。
 
 ### "华为分享""电脑优化"入口不出现
 

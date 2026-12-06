@@ -46,6 +46,10 @@ $t = $t.Replace('<VerticalLayout height="293" name="mycomputer" userdata="titleT
                 '<VerticalLayout height="0" name="mycomputer" userdata="titleTag" visible="false" vscrollbar="false">')
 
 # 1.5 把「移动应用引擎」整块搬出 MenuMyService，放到 myHwShare 之前（搬迁，不删节点）
+$already = $t -match '(?s)<HorizontalLayout height="36" width="200">\s*\r?\n[ \t]*<VerticalLayout name="MobileAppEngineLayout"'
+if ($already) {
+    [void]$log.Add('1.5 移动应用引擎已在华为分享之前，跳过（幂等）')
+} else {
 $m = [regex]::Match($t, '(?s)\r?\n[ \t]*<VerticalLayout name="MobileAppEngineLayout" height="36">.*?</VerticalLayout>')
 if ($m.Success) {
     $block = ($m.Value -replace '^\r?\n', '').TrimEnd("`r", "`n")
@@ -62,6 +66,7 @@ if ($m.Success) {
         [void]$log.Add('1.5 移动应用引擎已搬到华为分享之前')
     } else { [void]$log.Add('1.5 未找到 myHwShare 锚点，跳过') }
 } else { [void]$log.Add('1.5 未匹配 MobileAppEngineLayout，跳过') }
+}
 
 # 1.6 隐藏 MenuMyService（保留节点，避免 FindControl 空指针）
 $t = $t.Replace('<VerticalLayout height="110" name="MenuMyService" width="200">',
@@ -77,12 +82,31 @@ WriteTxt $mp $t
 $pf = Join-Path $root 'config\plugincfg.xml'
 BakFile $pf 'plugincfg'
 $t = ReadTxt $pf
-foreach ($n in 'OperationHomePage','AIAssistantPlugin','AppGalleryPlugin','SelfServicePlugin','SelfServiceToolPlugin','UseMachineSkills','SelfUpgradePlugin') {
-    # 必须用 ${1}0${2}；写成 '$1'+'0'+'$2' 会被解析成 $10 导致替换失败
-    $t = [regex]::Replace($t, "(?s)(<plugin>\s*<open>)1(</open>.*?<name>$n</name>)", '${1}0${2}')
-}
+# 必须逐 <plugin> 块替换：跨块用 (?s)<plugin><open>1</open>.*?<name>X 会命中别的插件的 <open>，
+# 结果是目标插件没关掉、无关插件被关（实测踩过：67 个块全 open=1，目标仍为 1）。
+$targets = @('OperationHomePage','AIAssistantPlugin','AppGalleryPlugin','SelfServicePlugin','SelfServiceToolPlugin','UseMachineSkills','SelfUpgradePlugin')
+$hit = 0
+$t = [regex]::Replace($t, '(?s)<plugin>.*?</plugin>', {
+    param($m)
+    $v = $m.Value
+    $nm = [regex]::Match($v, '<name>([^<]+)</name>').Groups[1].Value
+    if ($targets -contains $nm -and $v -match '<open>1</open>') {
+        return $v.Replace('<open>1</open>', '<open>0</open>')
+    }
+    return $v
+})
 WriteTxt $pf $t
-[void]$log.Add('2. plugincfg：首页/AI空间/应用市场/快捷服务/玩机技巧/自动更新 = 0')
+# 写完立即按块复核：目标是 0，其余保持原值
+$chk = [regex]::Matches((ReadTxt $pf), '(?s)<plugin>.*?</plugin>')
+$bad = @()
+foreach ($b in $chk) {
+    $nm = [regex]::Match($b.Value, '<name>([^<]+)</name>').Groups[1].Value
+    $op = [regex]::Match($b.Value, '<open>(\d)</open>').Groups[1].Value
+    if ($targets -contains $nm -and $op -ne '0') { $bad += "$nm=$op" }
+    if ($targets -notcontains $nm -and $op -ne '1') { $bad += "误关:$nm=$op" }
+}
+if ($bad.Count -gt 0) { throw "plugincfg 复核失败：$($bad -join '; ')" }
+[void]$log.Add('2. plugincfg：首页/AI空间/应用市场/快捷服务/玩机技巧/自动更新 = 0（已按块复核）')
 
 # ---------------------------------------------------------------- 3 AI 空间机型支持
 $pr = Join-Path $root 'config\product_adapter\ProductFeature.xml'
@@ -101,9 +125,11 @@ $ac = Join-Path $root 'components\accessories_center\res\layout\AccessoriesCente
 if (Test-Path $ac) {
     BakFile $ac 'AccessoriesCenterMainPage'
     $t = ReadTxt $ac
-    $t = $t.Replace('<HorizontalLayout width="544" height="24">', '<HorizontalLayout width="544" height="0">')
+    # DuiLib 里 height="0" 是"不固定高度=自适应内容"，单改 height 不会隐藏，必须同时 visible="false"
+    $t = $t.Replace('<HorizontalLayout width="544" height="24">', '<HorizontalLayout width="544" height="0" visible="false">')
+    if ($t -match '<HorizontalLayout width="544" height="0" visible="false">') { [void]$log.Add('4. 我的设备页「登录华为帐号」提示已隐藏') }
+    else { [void]$log.Add('4. 我的设备页登录提示未匹配，跳过') }
     WriteTxt $ac $t
-    [void]$log.Add('4. 我的设备页「登录华为帐号」提示已隐藏')
 }
 
 # ---------------------------------------------------------------- 5 DLL 改名（关更新 + 关资讯卡片）
